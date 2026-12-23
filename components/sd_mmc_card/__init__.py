@@ -28,6 +28,8 @@ CONF_DATA3_PIN = "data3_pin"
 CONF_MODE_1BIT = "mode_1bit"
 CONF_FORMAT_IF_MOUNT_FAILED = "format_if_mount_failed"
 CONF_POWER_CTRL_PIN = "power_ctrl_pin"
+CONF_CS_PIN = "cs_pin"
+CONF_MODE_SPI = "mode_spi"
 
 sd_mmc_card_component_ns = cg.esphome_ns.namespace("sd_mmc_card")
 SdMmc = sd_mmc_card_component_ns.class_("SdMmc", cg.Component)
@@ -53,13 +55,15 @@ CONFIG_SCHEMA = cv.All(
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(SdMmc),
-            cv.Required(CONF_CLK_PIN): pins.internal_gpio_output_pin_number,
-            cv.Required(CONF_CMD_PIN): pins.internal_gpio_output_pin_number,
-            cv.Required(CONF_DATA0_PIN): pins.internal_gpio_pin_number,
+            cv.Optional(CONF_CS_PIN): pins.internal_gpio_output_pin_number,
+            cv.Optional(CONF_CLK_PIN): pins.internal_gpio_output_pin_number,
+            cv.Optional(CONF_CMD_PIN): pins.internal_gpio_output_pin_number,
+            cv.Optional(CONF_DATA0_PIN): pins.internal_gpio_pin_number,
             cv.Optional(CONF_DATA1_PIN): pins.internal_gpio_pin_number,
             cv.Optional(CONF_DATA2_PIN): pins.internal_gpio_pin_number,
             cv.Optional(CONF_DATA3_PIN): pins.internal_gpio_pin_number,
             cv.Optional(CONF_MODE_1BIT, default=False): cv.boolean,
+            cv.Optional(CONF_MODE_SPI, default=False): cv.boolean,
             cv.Optional(CONF_FORMAT_IF_MOUNT_FAILED, default=False): cv.boolean,
             cv.Optional(CONF_POWER_CTRL_PIN) : pins.gpio_pin_schema({
                 CONF_OUTPUT: True,
@@ -67,24 +71,40 @@ CONFIG_SCHEMA = cv.All(
                 CONF_PULLDOWN: False,
             }),
         }
-    ).extend(cv.COMPONENT_SCHEMA)
+    ).extend(cv.COMPONENT_SCHEMA),
+
+    # Post-validate: if cs_pin provided, enable SPI mode; otherwise require SDMMC pins
+    lambda config: (config.update({CONF_MODE_SPI: True}) or config) if CONF_CS_PIN in config else config,
+
+    lambda config: (
+        config if config.get(CONF_MODE_SPI, False) or (CONF_CLK_PIN in config and CONF_CMD_PIN in config and CONF_DATA0_PIN in config)
+        else (_ for _ in ()).throw(cv.Invalid("When not using SPI (no cs_pin), 'clk_pin', 'cmd_pin' and 'data0_pin' are required"))
+    ),
 )
 
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
+    cg.add(var.set_mode_1bit(config.get(CONF_MODE_1BIT, False)))
+    cg.add(var.set_format_if_mount_failed(config.get(CONF_FORMAT_IF_MOUNT_FAILED, False)))
 
-    cg.add(var.set_mode_1bit(config[CONF_MODE_1BIT]))
-    cg.add(var.set_format_if_mount_failed(config[CONF_FORMAT_IF_MOUNT_FAILED]))
+    # If CS pin provided, use SPI mode
+    if CONF_CS_PIN in config:
+        cg.add(var.set_mode_spi(True))
+        cg.add(var.set_cs_pin(config[CONF_CS_PIN]))
+    else:
+        cg.add(var.set_mode_spi(config.get(CONF_MODE_SPI, False)))
+        cg.add(var.set_clk_pin(config[CONF_CLK_PIN]))
+        cg.add(var.set_cmd_pin(config[CONF_CMD_PIN]))
+        cg.add(var.set_data0_pin(config[CONF_DATA0_PIN]))
 
-    cg.add(var.set_clk_pin(config[CONF_CLK_PIN]))
-    cg.add(var.set_cmd_pin(config[CONF_CMD_PIN]))
-    cg.add(var.set_data0_pin(config[CONF_DATA0_PIN]))
-
-    if (config[CONF_MODE_1BIT] == False):
-        cg.add(var.set_data1_pin(config[CONF_DATA1_PIN]))
-        cg.add(var.set_data2_pin(config[CONF_DATA2_PIN]))
-        cg.add(var.set_data3_pin(config[CONF_DATA3_PIN]))
+        if (config.get(CONF_MODE_1BIT, False) == False):
+            if CONF_DATA1_PIN in config:
+                cg.add(var.set_data1_pin(config[CONF_DATA1_PIN]))
+            if CONF_DATA2_PIN in config:
+                cg.add(var.set_data2_pin(config[CONF_DATA2_PIN]))
+            if CONF_DATA3_PIN in config:
+                cg.add(var.set_data3_pin(config[CONF_DATA3_PIN]))
 
     if (CONF_POWER_CTRL_PIN in config):
         power_ctrl = await cg.gpio_pin_expression(config[CONF_POWER_CTRL_PIN])
@@ -93,7 +113,9 @@ async def to_code(config):
     if CORE.using_arduino:
         if CORE.is_esp32:
             cg.add_library("FS", None)
-            cg.add_library("SD_MMC", None)
+            # SD_MMC library is only needed for SDMMC mode
+            if not config.get(CONF_MODE_SPI, False) and CONF_CS_PIN not in config:
+                cg.add_library("SD_MMC", None)
 
 
 def _final_validate(_):

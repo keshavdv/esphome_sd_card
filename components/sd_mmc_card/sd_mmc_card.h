@@ -83,6 +83,8 @@ class SdMmc : public Component {
   void set_data2_pin(uint8_t);
   void set_data3_pin(uint8_t);
   void set_mode_1bit(bool);
+  void set_mode_spi(bool);
+  void set_cs_pin(uint8_t);
   void set_format_if_mount_failed(bool);
   void set_power_ctrl_pin(GPIOPin *);
 
@@ -95,6 +97,8 @@ class SdMmc : public Component {
   uint8_t data2_pin_;
   uint8_t data3_pin_;
   bool mode_1bit_;
+  bool mode_spi_;
+  uint8_t cs_pin_;
   bool format_if_mount_failed_;
   GPIOPin *power_ctrl_pin_{nullptr};
 

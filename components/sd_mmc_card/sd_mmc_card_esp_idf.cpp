@@ -8,6 +8,7 @@
 #include "sdmmc_cmd.h"
 #include "driver/sdmmc_host.h"
 #include "driver/sdmmc_types.h"
+#include "driver/sdspi_host.h"
 
 int constexpr SD_OCR_SDHC_CAP = (1 << 30);  // value defined in esp-idf/components/sdmmc/include/sd_protocol_defs.h
 
@@ -27,42 +28,60 @@ void SdMmc::setup() {
   esp_vfs_fat_sdmmc_mount_config_t mount_config = {
       .format_if_mount_failed = this->format_if_mount_failed_, .max_files = 5, .allocation_unit_size = 16 * 1024};
 
-  sdmmc_host_t host = SDMMC_HOST_DEFAULT();
-  sdmmc_slot_config_t slot_config = SDMMC_SLOT_CONFIG_DEFAULT();
+  if (this->mode_spi_) {
+    sdmmc_host_t host = SDSPI_HOST_DEFAULT();
+    sdspi_device_config_t slot_config = SDSPI_DEVICE_CONFIG_DEFAULT();
 
-  if (this->mode_1bit_) {
-    slot_config.width = 1;
+    slot_config.gpio_cs = static_cast<gpio_num_t>(this->cs_pin_);
+
+
+    auto ret = esp_vfs_fat_sdspi_mount(MOUNT_POINT.c_str(), &host, &slot_config, &mount_config, &this->card_);
+    if (ret != ESP_OK) {
+      if (ret == ESP_FAIL) {
+        this->init_error_ = ErrorCode::ERR_MOUNT;
+      } else {
+        this->init_error_ = ErrorCode::ERR_NO_CARD;
+      }
+      mark_failed();
+      return;
+    }
   } else {
-    slot_config.width = 4;
-  }
+    sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+    sdmmc_slot_config_t slot_config = SDMMC_SLOT_CONFIG_DEFAULT();
+
+    if (this->mode_1bit_) {
+      slot_config.width = 1;
+    } else {
+      slot_config.width = 4;
+    }
 
 #ifdef SOC_SDMMC_USE_GPIO_MATRIX
-  slot_config.clk = static_cast<gpio_num_t>(this->clk_pin_);
-  slot_config.cmd = static_cast<gpio_num_t>(this->cmd_pin_);
-  slot_config.d0 = static_cast<gpio_num_t>(this->data0_pin_);
+    slot_config.clk = static_cast<gpio_num_t>(this->clk_pin_);
+    slot_config.cmd = static_cast<gpio_num_t>(this->cmd_pin_);
+    slot_config.d0 = static_cast<gpio_num_t>(this->data0_pin_);
 
-  if (!this->mode_1bit_) {
-    slot_config.d1 = static_cast<gpio_num_t>(this->data1_pin_);
-    slot_config.d2 = static_cast<gpio_num_t>(this->data2_pin_);
-    slot_config.d3 = static_cast<gpio_num_t>(this->data3_pin_);
-  }
+    if (!this->mode_1bit_) {
+      slot_config.d1 = static_cast<gpio_num_t>(this->data1_pin_);
+      slot_config.d2 = static_cast<gpio_num_t>(this->data2_pin_);
+      slot_config.d3 = static_cast<gpio_num_t>(this->data3_pin_);
+    }
 #endif
 
-  // Enable internal pullups on enabled pins. The internal pullups
-  // are insufficient however, please make sure 10k external pullups are
-  // connected on the bus. This is for debug / example purpose only.
-  slot_config.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
+    // Enable internal pullups on enabled pins. The internal pullups
+    // are insufficient however, please make sure 10k external pullups are
+    // connected on the bus. This is for debug / example purpose only.
+    slot_config.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
 
-  auto ret = esp_vfs_fat_sdmmc_mount(MOUNT_POINT.c_str(), &host, &slot_config, &mount_config, &this->card_);
-
-  if (ret != ESP_OK) {
-    if (ret == ESP_FAIL) {
-      this->init_error_ = ErrorCode::ERR_MOUNT;
-    } else {
-      this->init_error_ = ErrorCode::ERR_NO_CARD;
+    auto ret = esp_vfs_fat_sdmmc_mount(MOUNT_POINT.c_str(), &host, &slot_config, &mount_config, &this->card_);
+    if (ret != ESP_OK) {
+      if (ret == ESP_FAIL) {
+        this->init_error_ = ErrorCode::ERR_MOUNT;
+      } else {
+        this->init_error_ = ErrorCode::ERR_NO_CARD;
+      }
+      mark_failed();
+      return;
     }
-    mark_failed();
-    return;
   }
 
 #ifdef USE_TEXT_SENSOR

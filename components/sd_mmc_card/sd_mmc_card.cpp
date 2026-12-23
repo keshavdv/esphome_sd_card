@@ -20,9 +20,11 @@ void SdMmc::dump_config() {
   ESP_LOGCONFIG(TAG, "SD MMC Component");
   ESP_LOGCONFIG(TAG, "  Format if mount failed: %s", TRUEFALSE(this->format_if_mount_failed_));
   ESP_LOGCONFIG(TAG, "  Mode 1 bit: %s", TRUEFALSE(this->mode_1bit_));
+  ESP_LOGCONFIG(TAG, "  Mode SPI: %s", TRUEFALSE(this->mode_spi_));
   ESP_LOGCONFIG(TAG, "  CLK Pin: %d", this->clk_pin_);
   ESP_LOGCONFIG(TAG, "  CMD Pin: %d", this->cmd_pin_);
   ESP_LOGCONFIG(TAG, "  DATA0 Pin: %d", this->data0_pin_);
+  ESP_LOGCONFIG(TAG, "  CS Pin: %d", this->cs_pin_);
   if (!this->mode_1bit_) {
     ESP_LOGCONFIG(TAG, "  DATA1 Pin: %d", this->data1_pin_);
     ESP_LOGCONFIG(TAG, "  DATA2 Pin: %d", this->data2_pin_);
@@ -110,6 +112,10 @@ void SdMmc::set_data2_pin(uint8_t pin) { this->data2_pin_ = pin; }
 void SdMmc::set_data3_pin(uint8_t pin) { this->data3_pin_ = pin; }
 
 void SdMmc::set_mode_1bit(bool b) { this->mode_1bit_ = b; }
+
+void SdMmc::set_mode_spi(bool b) { this->mode_spi_ = b; }
+
+void SdMmc::set_cs_pin(uint8_t pin) { this->cs_pin_ = pin; }
 
 void SdMmc::set_format_if_mount_failed(bool b) { this->format_if_mount_failed_ = b; }
 
